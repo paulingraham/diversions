@@ -929,7 +929,7 @@ function recordObjToArr($record_obj) {
 
 /** returns @array, record data: adds an array of common pseudofields to an array of field data for a record */
 function addCommonPseudofields($record_arr, $record_obj) {
-	$select_pseudofields = explode(" ", "surnameetal surnameoffirst fullnameoffirst biburl basetitle titlesmartperiod pmedurl longtags shorttags citedbynum maxsummary keywords allenhancedtags_short noindex titlecustom wcannote wcabstract titletocolon best_ext_url countcitedbys dateadded datemodded related biburlfilename");
+	$select_pseudofields = explode(" ", "surnameetal surnameoffirst fullnameoffirst biburl basetitle titlesmartperiod pmedurl longtags shorttags citedbynum maxsummary keywords allenhancedtags_short noindex titlecustom wcannote wcabstract titletocolon best_ext_url countcitedbys dateadded datemodded relatedcontent biburlfilename");
 	foreach ($select_pseudofields as $fieldname)  $record_arr[strtolower($fieldname)] = $record_obj->get($fieldname);
 	return $record_arr;
 	}
@@ -1153,7 +1153,7 @@ function printTestimonials ($citekey, $num = 30, $max_length = 300) {
 	global $sources;
 	$searchResults = $sources->findRecordsThatContain('type', 'testimonial'); // look for records containing that filename
 	if (!$citekey) $citekey = 'all';
-	$searchResults = $sources->findRecordsThatContainItems('re', $citekey); // Get a test list of the testimonials that contain the citekey for the current landing page
+	$searchResults = $sources->findRecordsThatContainItems('regarding', $citekey); // Get a test list of the testimonials that contain the citekey for the current landing page
 	$x = 0;
 	if ($searchResults) {
 		foreach ($sources->results() as $entry) {
@@ -1170,14 +1170,13 @@ function printTestimonials2 ($citekey, $num = 30, $max_length = 300) {
 	if ($citekey=="pf") $max_length = 35; // hack! not enough short testimonials for pf, but if I increase the word count I get too many long testimonials for other pages
 	if ($citekey=="shins") $max_length = 35; // hack! not enough short testimonials for pf, but if I increase the word count I get too many long testimonials for other pages
 	$searchResults = $sources->findRecordsThatContain('type', 'testimonial'); // look for records containing that filename
-	if ($citekey) $searchResults = $sources->findRecordsThatContainItems('re', $citekey); // Get a test list of the testimonials that contain the citekey for the current document (landing page or article)
+	if ($citekey) $searchResults = $sources->findRecordsThatContainItems('regarding', $citekey); // Get a test list of the testimonials that contain the citekey for the current document (landing page or article)
 
 	if ($searchResults) {
 			$x = 0;
 		foreach ($sources->results() as $entry) {
 			if (wordCounter($entry->get("abstract")) > $max_length) continue;
-			$re = $entry->expand("[re]");
-			$res = arraynge($re, ', ');
+			$res = arraynge($entry->get('regarding'), ', ');
 //			printArr($res);
 			global $tutorials; $tutorials[] = 'eboxedset'; // add eboxed set to the list of acceptable citekeys when none is specified
 			if (count(array_intersect($res,$tutorials)) == 0) continue;
@@ -1285,71 +1284,145 @@ function linky($citekey, $anchor) { // echo text with a link to a citekey only i
 
 $smallwords = "a abaft abeam aboard about above absent across afore after against along alongside amid amidst among amongst an and anent apropos around as aside astride at athwart atop barring before behind below beneath beside besides between beyond but by chez circa concerning despite down during else except excluding failing following for from given if in including inside into is like mid midst minus modulo near next nor notwithstanding of off on onto opposite or out outside over pace past per plus pro qua regarding round sans since than the then through throughout times to toward towards under underneath unlike until unto up upon versus via vice vis-a-vis when with within without worth"; // mostly prepositions, a few others
 
-function isBot($user_agent) {
+function isBot($user_agent = null) {
 	$bots = ['ahrefsbot', 'yandexbot', 'superfeedr', 'bingbot.htm', 'googlebot', 'semrushbot', 'zoominfobot', 'duckduckbot', 'seznambot', 'pinterestbot', 'twitterbot', 'dotbot', 'feedbot', 'applebot', 'dotbot', 'mj12bot', 'rogerbot'];
 
-    $user_agent = $_SERVER['HTTP_USER_AGENT'];
+	$user_agent = $user_agent ?? $_SERVER['HTTP_USER_AGENT'] ?? ''; // the parameter was ignored and the header read unguarded until Nov 2026: a request with no User-Agent header raised an undefined-key Warning, which the error-logs daemon pages for
 
     return array_filter($bots, function ($bot) use ($user_agent) {
         return strpos(strtolower($user_agent), $bot) !== false;
     });
 }
 
-/* Builds a simple list of headings from sections found only in the members-only section of a members-only article. To print only the list, suppress the heading with default_heading=true. */
-function makeTOCpreview($content, $default_heading = true) { 
-	global $structured;
+/** returns @void: echoes a plain list of the headings in the members-only area that follows the call, as a preview for non-members */
+function makeTOCpreview($default_heading = true, $subheadings = true) {
+
+	/* Called in the membership pitch that precedes a members-only area:
+
+	<?php makeTOCpreview(); ?>				the default heading, then every heading in the area, subheadings nested
+	<?php makeTOCpreview(false); ?>			no heading: the article supplies its own
+	<?php makeTOCpreview(true, false); ?>	top-level headings only
+
+	Which area: the first one that starts after the call, so an article with several members-only areas can preview each from its own pitch (and an earlier area, like a members-only audio embed, is ignored). The call's position is its line number in the source, from debug_backtrace(); an area's position is the line of its printPaywallMarkup('member', 'start') call, which both heading parsers record as memberArea.
+
+	Where the headings come from: the same data as the tables of contents. An unstructured article's come from getDocHeadings(), in its all-headings mode: h2s and h3s, with or without ids, because nothing here is a link. A structured document's come from $parsed_secs (getDocSections()), where a part is level 2 and a chapter is level 3.
+
+	Subheadings are whatever is deeper than the shallowest heading in the area, so $subheadings = false never empties a preview whose area has only h3s or only chapters. They are nested in a sublist under the heading they follow: two levels, never more.
+
+	Until Nov 2026 this function took the source as an argument and cut it from its own name to the first #memberContent-end tag, listing raw h2 to h4 markup found in between. */
+
+	global $structured, $parsed_secs;
+	$call = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 1)[0];
+	if (!is_file($call['file'])) { psErrWarn('makeTOCpreview could not identify the source file it was called from — the members-only TOC preview was omitted'); return; }
+	$secs = $structured ? (array) $parsed_secs : getDocHeadings(file_get_contents($call['file']), true);
+	$areas = [];
+	foreach ($secs as $sec) if (!empty($sec['memberArea']) and $sec['memberArea'] > $call['line']) $areas[] = $sec['memberArea'];
+	if (!$areas) { psErrWarn('makeTOCpreview found no headings in a members-only area after its call — the members-only TOC preview was omitted'); return; } // no heading over emptiness: this sits under a sales pitch
+	$area = min($areas);
+	$secs = array_filter($secs, function($sec) use ($area) { return ($sec['memberArea'] ?? 0) == $area; });
+	$top = min(array_column($secs, 'lvl'));
 	$toc = '';
-	// warning: multiple member areas (e.g. if there's also an audio embed) have the potential to make it very difficult to accurately detect the start and end position of the main member area
-	$startPos = mb_strpos($content, 'makeTOC');
-	$endPos = mb_strpos($content, '#memberContent-end');
-	if ($startPos === false or $endPos === false or $endPos < $startPos) { /* unguarded until the psErr* audit (batch 2): a missing marker coerced false to position 0 or produced a negative length, rendering an empty or garbled preview under the "PREVIEW: Headings…" sales-pitch heading (~8 published articles use this, and the function's own comment warns detection is fragile). Report and render nothing — no heading over emptiness. */
-		psErrWarn('makeTOCpreview could not find its extraction markers (' . ($startPos === false ? "'makeTOC' missing" : "'#memberContent-end' missing or before 'makeTOC'") . ') — the members-only TOC preview was omitted');
-		return;
+	$open = ''; // what is still to be closed: nothing, the current top-level item, or that item and the sublist inside it
+	foreach ($secs as $sec) {
+		$head = str_replace('`', '', $sec['head']); // structured section metadata may carry backticks (see scrubSectionMetadata)
+		if ($sec['lvl'] > $top and $open != '') { // a subheading; one that comes before any top-level heading has no parent, and is listed at the top level instead
+			if (!$subheadings) continue;
+			if ($open == 'item') { $toc .= "\n\t<ul>\n"; $open = 'sublist'; }
+			$toc .= "\t<li>{$head}</li>\n";
+			continue;
+			}
+		$toc .= ['' => '', 'item' => "</li>\n", 'sublist' => "\t</ul>\n</li>\n"][$open] . "<li>{$head}";
+		$open = 'item';
 		}
-	// var_dump($startPos, $endPos);
-	$membersOnlyContent = mb_substr($content, $startPos, $endPos-$startPos);
-	//	var_dump(htmlspecialchars($membersOnlyContent));
-	if ($structured)
-		preg_match_all('|"head" =>\s*"(.+?)",|', $membersOnlyContent, $matches);
-	 else
-		preg_match_all('|<h[234].*?>(.+?)</h\d>|', $membersOnlyContent, $matches);
-	if (empty($matches[1])) { psErrWarn('makeTOCpreview found its markers but ZERO headings between them — the members-only TOC preview was omitted'); return; } // audit batch 2: same reader-visible-emptiness rationale as the marker guard above
-	foreach ($matches[1] as $heading) $toc .= "<li>$heading</li>";
-	$toc = "<ul id='tighter'>$toc</ul>";
+	$toc .= ['item' => "</li>\n", 'sublist' => "\t</ul>\n</li>\n"][$open];
 	if ($default_heading == true) echo "<h3>PREVIEW: Headings in the members-only area…</h3>\n\n";
-	echo $toc;
+	echo "<ul class='toc_preview'>\n{$toc}</ul>";
 }
 
-function makeTOC($content) { 
+/** returns @array: the h2 sections of an unstructured article, read from its source: one [lvl, id, head, memberContent, memberArea] row per heading that has an id; $all adds h3s and headings without ids */
+function getDocHeadings($content, $all = false) {
 
-/* 2022-05-12 — This builds a table of contents from HTML source, called like so:  
+	/* The data half of the table of contents for unstructured articles; makeTOC() below is the printing half. Rows use the same keys as the $parsed_secs rows that getDocSections() builds for structured documents (lvl, id, head, memberContent), so that the two systems can share printers one day. lvl is always 2 (an h2 is what a structured "part" renders as).
 
-<?php makeTOC(file_get_contents($_pathdocAgnostic)); ?>
+	Every h2 with an id is returned, in document order. An h2 with no id is skipped, because there is nothing to link to. The one exception is the updates section, whose id is on the div wrapping its h2. The meta sections (see_also, sources, updates, notes) are listed like any other: they are parts of the document too. Heading IDs are a policy with their own note: notes/content--heading-ids.md.
 
-Significant limitations:
-* does not understand structured docs, this is for my simpler pages only
-* only H2 with id attributes
-* ALL h2s may include some unwanted sections, #2do: define more excluded meta sections
-* #2do: only use headings within document markers
-* the whole concept might be flawed, perhaps Alpine would be better
+	Why source and not the rendered page: the table of contents is printed mid-render, before the headings below it exist as output, and ordinary page views have no output post-processing step to fill a placeholder afterwards (only the build does). Reading source gives the same list in dev and in the build with no plumbing.
 
-*/
+	With $all, h3s are returned too (lvl 3), and headings without ids (id is an empty string). That is for makeTOCpreview(), which lists headings without linking to them.
 
-	global $structured;
-	$toc = '';
-	preg_match_all('|<h2.*?id=["\'](.+?)["\'].*?>(.+?)</h\d>|', $content, $matches);
-	array_shift($matches);
-//	printArr($matches);
-	$headingsNum = count($matches[0]);
-	
-	$x=0;while ($x++ < $headingsNum) {
-		if ($matches[0][$x-1] == "notes") continue; // exclude meta sections
-		if ($matches[0][$x-1] == "updates") continue; // exclude meta sections
-		if ($matches[0][$x-1] == "rr") continue; // exclude meta sections
-		$toc .= "<li><a href='#{$matches[0][$x-1]}'>{$matches[1][$x-1]}</a></li>";
+	memberArea is the source line number of the printPaywallMarkup('member', 'start') call that opened the members-only area the heading is in, or 0 outside one. It tells one area from another; getDocSections() records the same thing for structured documents.
+
+	Limitations:
+	* Structured documents are not understood; they have their own system (getDocSections, toc.php).
+	* PHP is dropped from the source before the headings are read, which removes headings in commented-out PHP and PHP comments inside headings, but also means a heading whose text is produced by PHP (a cite() call) loses that part. Two articles had such headings in Nov 2026: sarno-review and itbs-pfps-defy-biomechanical-expectations.
+	* Headings supplied by an include are invisible. */
+
+	$content = preg_replace_callback('~<\?php\s+printPaywallMarkup\s*\(\s*[\'"]member[\'"]\s*,\s*[\'"](start|end)[\'"]\s*\).*?\?>~s', function($m) use ($content) { return "[[member-area-{$m[1][0]}-" . (substr_count($content, "\n", 0, $m[0][1]) + 1) . ']]'; }, $content, -1, $count, PREG_OFFSET_CAPTURE); // the members-only area is delimited by PHP calls, which are about to be dropped, so leave a marker in their place first
+
+	$html = '';
+	foreach (token_get_all($content) as $token) if (is_array($token) and $token[0] === T_INLINE_HTML) $html .= $token[1]; // keep only what is outside PHP tags, by PHP's own reckoning: a regex for PHP blocks would be fooled by a closing tag inside a block comment
+	$html = preg_replace('|<!--.*?-->|s', '', $html); // commented-out headings are not headings
+
+	preg_match_all('~\[\[member-area-(start|end)-(\d+)\]\]|(<div id=["\']updates["\']>\s*)?<h([23])\b([^>]*)>(.+?)</h\4>~s', $html, $matches, PREG_SET_ORDER);
+
+	$headings = [];
+	$memberArea = 0;
+	foreach ($matches as $m) {
+		if ($m[1] != '') { $memberArea = ($m[1] == 'start') ? (int) $m[2] : 0; continue; }
+		if ($m[4] == 3 and !$all) continue;
+		if ($m[3] != '') $id = 'updates';
+		elseif (preg_match('~\bid\s*=\s*["\']([^"\']+)["\']~', $m[5], $idMatch)) $id = $idMatch[1];
+		elseif ($all) $id = '';
+		else continue;
+		$head = trim(strip_tags(preg_replace('|<br\s*/?>|', ' ', $m[6]), '<em><i><strong><b><cite>')); // a heading may contain a line break, or an old named anchor that would nest a link inside the TOC link
+		if ($head == '') continue;
+		$headings[] = ['lvl' => (int) $m[4], 'id' => $id, 'head' => $head, 'memberContent' => $memberArea > 0, 'memberArea' => $memberArea];
 		}
-	$toc = "<ul id='tighter'>$toc</ul>";
-	echo $toc;
+	return $headings;
+}
+
+/** returns @void: echoes a table of contents for the unstructured article being rendered, wherever it is called, in one of three styles (s, m, l) chosen by section count or by argument */
+function makeTOC($size = '') {
+
+	/* Called where the table of contents should appear:
+
+	<?php makeTOC(); ?>		style chosen by the number of sections
+	<?php makeTOC('s'); ?>	style forced: 's', 'm', or 'l'
+
+	The source it reads is the current document's, from $_pathdocAgnostic, which head.php sets at global scope in page views and in the build alike. What is listed, and why it is read from source: getDocHeadings() above. A section inside the members-only area links to itself for members and to the membership pitch (#buyblurb) for everyone else, as in printDocTOC_nested().
+
+	The three styles, for articles of different sizes:
+
+	s — a blockquote: a run-in "Contents:" and the sections as a list displayed inline, separated by bullets. No box.
+	m — a blockquote: an h3 "Table of Contents" over an ordinary bulleted list. No box.
+	l — the boxed aside that structured documents get from toc-simple.php, with a flat list.
+
+	Without an argument the style follows the number of listed sections, meta sections included: up to 8 is s, 9 to 15 is m, 16 or more is l. Those thresholds are a first guess from the first twenty articles (Nov 2026).
+
+	The markup is the same in all three apart from the elements themselves: a container with class='toc toc_s|toc_m|toc_l' and id='toc' (the target of every link to the table of contents), a heading with class='toc_head', and a bare ul. All styling hangs off the container classes, in css-main.css under TABLES OF CONTENTS; nothing is styled inline. The shared toc class is also what separates these from the nested TOCs of structured documents, whose rules are scoped to #toc:not(.toc). */
+
+	global $_pathdocAgnostic;
+	if (!is_file((string) $_pathdocAgnostic)) { psErrWarn('makeTOC was called in a document with no source path ($_pathdocAgnostic is empty or wrong, as in a page with no citekey) — the table of contents was omitted'); return; } // observed Nov 2026: why-i-quit-my-massage-therapy-career.php, an unharvested page, fataled here
+	$items = [];
+	foreach (getDocHeadings(file_get_contents($_pathdocAgnostic)) as $sec) {
+		$head = preg_replace('~\s*\[members[ -]only\]~i', '', $sec['head'], -1, $taggedMembers); // a heading that advertises the members-only area from outside it (§placebo) gets the same label as the sections inside
+		$label = ($sec['memberContent'] or $taggedMembers) ? "&nbsp;<small class='toc_members'>[MEMBERS]</small>" : '';
+		$href = $sec['memberContent'] ? ":href=\"member ? '#{$sec['id']}' : '#buyblurb' \"" : "href='#{$sec['id']}'";
+		$classes = [];
+		if (preg_match('~^Part\s+(\d+|[IVX]+)\b~', strip_tags($head))) $classes[] = 'toc_part'; // "Part 2: …" headings are set bold with space above, a cheap impression of hierarchy in a flat list
+		if (in_array($sec['id'], ['see_also', 'further_reading', 'sources', 'updates', 'acknowledgements', 'notes'])) $classes[] = 'toc_meta'; // the utility sections at the end of an article, set apart from its content sections by CSS (which also finds the first of them, whichever it is)
+		$class = $classes ? " class='" . implode(' ', $classes) . "'" : '';
+		$items[] = "<li{$class}><a {$href}>{$head}</a>{$label}</li>";
+		}
+
+	if (!$items) { psErrWarn('makeTOC found no h2 headings with ids in ' . $_pathdocAgnostic . ' — the table of contents was omitted'); return; }
+
+	if (!in_array($size, ['s', 'm', 'l'])) $size = count($items) <= 8 ? 's' : (count($items) <= 15 ? 'm' : 'l');
+
+	$list = "<ul>\n" . implode("\n", $items) . "\n</ul>";
+	$head = ['s' => "<span class='toc_head'>Contents:</span> ", 'm' => "<h3 class='toc_head'>Table of Contents</h3>\n", 'l' => "<h2 class='toc_head'>TABLE of CONTENTS</h2>\n"][$size];
+	$tag = $size == 'l' ? 'aside' : 'blockquote';
+	echo "<{$tag} class='toc toc_{$size}" . ($size == 'l' ? ' meta' : '') . "' id='toc'>{$head}{$list}</{$tag}>";
 }
 
 

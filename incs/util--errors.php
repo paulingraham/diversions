@@ -348,6 +348,8 @@ THE psErr* FAMILY — the app-level error-reporting API (July 2026, error-handli
 
 All three reporters share psAppReport(): call-site attribution, the checkout order-details mirror, and psReport() with 'app' origin. Build-abort policy: only psErrFail emits the build marker, so only FAILURES abort builds (naming the document); warnings and notices flow to the log, the end-of-build delta, and the build-page panel — visible but not blocking. Severity is display-and-gate taxonomy, not control flow; the reporters never alter execution. psErrThrow deliberately does NOT pre-report — presentation belongs to whoever catches it, or to the exception handler if nobody does.
 
+WHEN TO THROW INSTEAD OF REPORT: all three conditions must hold. (1) The contract is broken, judged by the contract callers actually rely on: query() with no connection reports and returns null, because its callers are built to survive that. (2) No degraded mode exists. (3) The catcher would do something different per context. The question that usually settles it: who catches this, and what do they do differently? If nothing, use a reporter. Two smells that a throw may be right: you're about to write exit, or about to return known garbage. Worked example: the missing-file check in XRefSet's constructor (xRefSet.php).
+
 Historical note: the naming is Paul's, chosen so autocomplete surfaces the whole family from 'psErr', and so throwing is visible in the name at every call site — the legacy error() defaulted everything to failure severity and could never alter control flow, two dishonesties this API retires. */
 
 

@@ -324,6 +324,18 @@ function getTags ($tag_fn = false) {
 		$GLOBALS['tag_thesaurus'][$tag] = $tag;
 		} // end tag loop
 
+	/* Add (very) simple plural and singular forms of all keys: if "cats" is in the tag db, "cat" will match, and vice versa. This only covers the simplest possible variants, and many keys will be pointless corruptions (e.g. mailapps, wittys, mxs).
+
+	Two rules, both from Nov 2026. (1) A generated variant never overwrites a declared term (hence ??=): the abbr PEM (post-exertional malaise) and the abbr PEMS (post-exercise muscle soreness) used to overwrite each other, so each resolved to the wrong tag, and "pt" resolved to PTSD by way of "pts". (2) It runs twice, before the related tags are absorbed and again afterwards for just the newly absorbed terms, so that a related entry is recognized as an existing tag in either number: "spasm" related to some tag must not be absorbed as a synonym-for-now when #spasms exists. */
+	$addPluralVariants = function (array $terms) {
+		foreach ($terms as $key => $tag) {
+			if (strrpos($key, 's') !== strlen($key)-1) $GLOBALS['tag_thesaurus'][$key . "s"] ??= $tag; // if the key does not end in s, make a new one that does
+			else $GLOBALS['tag_thesaurus'][rtrim($key,"s")] ??= $tag; // or, if it does, make one that doesn't
+			}
+		};
+	$addPluralVariants($GLOBALS['tag_thesaurus']);
+	$declared = $GLOBALS['tag_thesaurus'];
+
 		// now that all the primary tags are defined, we can check related tags to see if they already exist before assigning them
 		foreach($tags as $tag => $td) { // go through every tag	
 			if (isset($td["related"])) // if the tag has 'related' tags…
@@ -333,19 +345,7 @@ function getTags ($tag_fn = false) {
 				}
 		}
 	
-	// add (very) simple plural and singular forms of all keys
-	foreach ($GLOBALS['tag_thesaurus'] as $key => $tag) {
-		// this really only covers the simpleset possible plural/singular variants
-		// e.g. if "cats" is in the tag db, "cat" will match, and vice versa
-		// many keys will be pointless corruptions (e.g. mailapps, wittys, mxs)
-		// the assignment may pointlessly overwrite existing definitions
-		// if the key does not end in s, make a new one that does	
-		if (strrpos($key, 's') !== strlen($key)-1)
-			$GLOBALS['tag_thesaurus'][$key . "s"] = $tag;
-		else // or, if it does, make one that doesn't
-			$GLOBALS['tag_thesaurus'][rtrim($key,"s")] = $tag; /**/
-			}
-
+	$addPluralVariants(array_diff_key($GLOBALS['tag_thesaurus'], $declared)); // again, for the related terms just absorbed
 
 	ksort($GLOBALS['tag_thesaurus'], SORT_FLAG_CASE | SORT_NATURAL); // sort the thesaurus database by key; sort_flag_case combined with either sort_natural OR sort_string will yield a case-insensitive result, but using _natural also sorts just "arthritis" before "arthritis » osteoarthritis", which is visually helpful
 	$GLOBALS["tag_db_header"] = $tags_header; // stored where the updateTags function can get to it
@@ -900,4 +900,11 @@ function markupTagsHashes ($arg_tags) {
 	$arg_tags = arraynge($arg_tags,',');
 	foreach ($arg_tags as &$arg_tag) $arg_tag = "#{$arg_tag}";
 	return implode(" ", $arg_tags);
+	}
+
+/** returns @string: a tag's one-line `description` as HTML, its Markdown emphasis and links converted, without the <p> wrapper */
+function tagDescHtml($description) {
+	/* Descriptions in tags-ps.txt use Markdown inline markup by convention (14 of them as of 2026-11-14 use *emphasis*, one a [link](url)), and until this helper the bibliography flaw lists printed them raw. One-line Markdown comes out of the transform wrapped in a single <p>, which the callers (a list item on bibliography pages, a run-in abstract in §research_tips) don't want. */
+	$html = trim(\Michelf\MarkdownExtra::defaultTransform($description));
+	return preg_replace('#^<p>(.*)</p>$#s', '$1', $html);
 	}

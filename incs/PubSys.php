@@ -1158,7 +1158,12 @@ $theContent = str_replace("•\n", "<p class='separator'>•</p>\n", $theContent
 	$theContent = str_replace('\*', '*', $theContent); // HtmlConverter backslash-escapes asterisks in any text it couldn't parse as emphasis — which here is always raw markdown that sat inside an HTML block (footnote annotations especially) and SHOULD be emphasis; unescape so Buttondown renders italics instead of literal \*word\* (defect confirmed Aug 2026, reverse-referral post)
 	$theContent = str_replace('¶', "\n", $theContent); // insert some intended CRs that got nuked
 	$theContent = str_replace('⇥', "\t", $theContent); // and the intended tab for footnote annotation paragraphs (see the citation/annotation boundary replacement above)
-	
+
+	/* A bullet list nested in a numbered item (in practice, a list inside a footnote): HtmlConverter indents it four spaces and leaves whitespace-only lines above it, and Buttondown then renders the whole list as one run-on paragraph with a stray literal asterisk (pseudo-sciatica post, Dec 2026). What does render, found by trial in the Buttondown editor: the markers lined up exactly under the item's text, which is three spaces for items 1–9, with a truly empty line above. Why four fails is unknown, since standard Markdown accepts it. Items 10 and up are left alone: their text already starts at four spaces, and that case is untested. An item is its marker line plus the indented or blank lines that follow it. */
+	$theContent = preg_replace_callback('~^\d\. .*\n(?:[ \t]+.*\n|[ \t]*\n)*~m', function ($m) {
+		return preg_replace(['~(?:^[ \t]+\n)+(?=    [-*+] )~m', '~^    (?=[-*+] )~m'], ["\n", '   '], $m[0]);
+	}, $theContent);
+
 	// the worst is over, but still plenty of busy work now…
 
 	// Patch an occasional instance of a relative URL for a blog post, probably usually from an annotation for a citation.  Arguably these should simply be corrected in the source, and I will… but I will forget to do that! And this will fix it when I do.

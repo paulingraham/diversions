@@ -151,6 +151,7 @@ buildOut('Make ' . trim("$sitename $blog_str") . ' — ' . ($isFullBuild ? 'FULL
 buildOut("Source: $root_dev");
 buildOut('Output: ' . STAGE);
 buildOut('Preview: ' . buildLink("$urlbase_stage/index.html", $urlbase_stage) . '   Live: ' . buildLink($urlbase_prod, $urlbase_prod), true);
+if ($ps) buildOut('All posts: ' . buildLink("http://ps.test/tools/blog-post-matrix.php", "blog matrix"), true);
 
 if (is_array($shared_drift)) { // shared-code status for the non-PS blogs: provenance stamp + drift notice (see the sync block near the top of this script)
 	$stamp_line = trim((string) (@file(ROOT_DEV . '/incs/shared-code-version.txt')[0] ?? 'No version stamp yet — run a ?sync build to create one.'));
