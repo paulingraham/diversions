@@ -44,6 +44,19 @@ function getPosts()
 	if (!is_dir($cacheDir)) mkdir($cacheDir, 0755, true);
 	$forceRebuild = (strpos($_SERVER['QUERY_STRING'] ?? '', 'full') !== false);
 	$sharedCodeTime = (int) @filemtime(ROOT_DEV . '/incs/shared-code-version.txt'); // family blogs only (PainSci has no such file, so 0 there, and still needs ?full after a code change): the stamp is rewritten by every ?sync and arrives with every pull of new shared code, so a cache older than it was rendered by older code and is re-parsed below (>= rather than >, because a ?sync build writes the stamp and then most of its caches within the same second); without this, a quick build on another Mac rendered unedited posts from its own stale cache and overwrote pages already rebuilt with the new code
+	global $timestamps; // the collision registry: every timestamp claimed so far in this build (see get_timestamp_from_post_date)
+	$timestamps ??= [];
+
+	/* WHEN A POST FILE'S CACHE IS USED. All of these must hold, or the file is parsed again and its cache rewritten:
+
+	1. No ?full, and the cache is newer than the file and no older than the shared-code stamp (above).
+
+	2. The cache was made from this very file: it records the source's modification time and size ('src_stat'), and both must still match. "Newer than the file" is not enough, because renaming keeps a file's modification time: a file renamed onto a name that another post used to have was served that other post's cache, so one post was built twice and the other's page was deleted, in a build that reported no warnings (reproduced Dec 2026 by renumbering the parts of a series). A cache without 'src_stat' predates this check and counts as a miss.
+
+	3. None of its timestamps has already been claimed in this build. A cached post's timestamp enters the registry only when the loop reaches its file, so a newly added post takes the next free second of its date without knowing that a cached file later in the alphabet already holds it. Parsing that later file again gives it the timestamp a full build would, and puts that in its cache. Before Dec 2026 the last-ditch guard further down repaired the collision in memory only, so its warning came back on every quick build until a ?full (reported from Ephemeral, Nov 2026).
+
+	A cached post's timestamps are added to the registry here, because registration otherwise happens only during parsing. Without that, posts parsed later in the build (imgposts always, since they have no cache, plus any cache miss) can compute a timestamp identical to a cached post's and silently clobber it in the by-timestamp $posts array. This actually happened (2026-07-06): a warm-cache Writerly build lost 13 microposts to same-date imgposts, and remove_old_files() then deleted their rendered HTML. */
+
 	foreach (glob('posts/*') as $fn) {
 		if (preg_match("@posts/20\d\d-\d\d-\d\d[a-p]{0,1} .*$@", $fn) == 0) {
 			continue;
@@ -57,12 +70,12 @@ function getPosts()
 		if (preg_match('@POSTS@', $fn)) {			// look for filenames including "POSTS" (until Sept 2026 the pattern was POSTS*, i.e. POST plus zero or more S's, so an ordinary post with the capitalized word POST in its filename was read as a micropost file and silently disappeared)
 			$micropost_files[] = $fn;
 			$cacheFile = $cacheDir . '/' . basename($fn) . '.cache';
-			if (!$forceRebuild && file_exists($cacheFile) && filemtime($cacheFile) > filemtime($fn) && filemtime($cacheFile) >= $sharedCodeTime
-					&& ($filePosts = unserialize((string) file_get_contents($cacheFile))) !== false) {
+			$srcStat = [filemtime($fn), filesize($fn)]; // read before parsing, so that a file saved mid-build cannot be recorded as newer than what was parsed
+			$cache = (!$forceRebuild && file_exists($cacheFile) && filemtime($cacheFile) > $srcStat[0] && filemtime($cacheFile) >= $sharedCodeTime) ? unserialize((string) file_get_contents($cacheFile)) : false;
+			if (is_array($cache) && ($cache['src_stat'] ?? null) === $srcStat && !array_intersect(array_column($cache['posts'], 'timestamp'), $timestamps)) { // the three conditions: see the note above the loop
 				journal("cache: [$fn]", 2);
-				global $timestamps;
-				$timestamps ??= [];
-				foreach ($filePosts as $cachedPost) $timestamps[] = $cachedPost['timestamp']; /* Re-register cached posts' timestamps in the global collision registry (see get_timestamp_from_post_date). Registration normally happens only during parsing, so without this, posts parsed fresh later in this build — imgposts always (they have no cache), plus any cache-missed file — can compute a timestamp identical to a cached post's and silently clobber it in the by-timestamp $posts array. This actually happened (2026-07-06): a warm-cache Writerly build lost 13 microposts to same-date imgposts, and remove_old_files() then deleted their rendered HTML. */
+				$filePosts = $cache['posts'];
+				foreach ($filePosts as $cachedPost) $timestamps[] = $cachedPost['timestamp'];
 			} else { // cache miss, stale, corrupt, or ?full — re-parse the whole file
 				$lns = array_reverse(file($fn, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES));
 				$filePosts = [];
@@ -74,22 +87,22 @@ function getPosts()
 					$post = getMicropost($fn, $ln, ++$lnno);
 					if ($post) $filePosts[] = $post;
 				}
-				file_put_contents($cacheFile, serialize($filePosts), LOCK_EX);
+				file_put_contents($cacheFile, serialize(['src_stat' => $srcStat, 'posts' => $filePosts]), LOCK_EX);
 			}
 			foreach ($filePosts as $post) $posts[] = $post;
 		} elseif (preg_match('@.*(jpg|gif|png)$@', $fn)) {	// look for files with common img extensions
 			$posts[] = getImgPost($fn);
 		} else { 																	// anything remaining is assumed to be a macropost file
 			$cacheFile = $cacheDir . '/' . basename($fn) . '.cache';
-			if (!$forceRebuild && file_exists($cacheFile) && filemtime($cacheFile) > filemtime($fn) && filemtime($cacheFile) >= $sharedCodeTime
-					&& ($post = unserialize((string) file_get_contents($cacheFile))) !== false) {
+			$srcStat = [filemtime($fn), filesize($fn)];
+			$cache = (!$forceRebuild && file_exists($cacheFile) && filemtime($cacheFile) > $srcStat[0] && filemtime($cacheFile) >= $sharedCodeTime) ? unserialize((string) file_get_contents($cacheFile)) : false;
+			if (is_array($cache) && ($cache['src_stat'] ?? null) === $srcStat && !in_array($cache['post']['timestamp'], $timestamps)) { // the three conditions: see the note above the loop
 				journal("cache: [$fn]", 2);
-				global $timestamps;
-				$timestamps ??= [];
-				$timestamps[] = $post['timestamp']; // re-register in the collision registry — same reason as the micropost cache branch above
+				$post = $cache['post'];
+				$timestamps[] = $post['timestamp'];
 			} else { // cache miss, stale, corrupt, or ?full — re-parse
 				$post = getMacroPost($fn);
-				if ($post) file_put_contents($cacheFile, serialize($post), LOCK_EX);
+				if ($post) file_put_contents($cacheFile, serialize(['src_stat' => $srcStat, 'post' => $post]), LOCK_EX);
 			}
 			$posts[] = $post;
 		}
