@@ -103,6 +103,11 @@ https://www.painscience.com/family-index.html
 [Family Index: Who's Who on My Family History Pages](https://www.painscience.com/family-index.html)
 <a href="https://www.painscience.com/family-index.html">Family Index: Who's Who on My Family History Pages</a>
 
+PainScience.com/sisters-family-chart.html
+https://www.painscience.com/sisters-family-chart.html
+[The Sisters Family Chart](https://www.painscience.com/sisters-family-chart.html)
+<a href="https://www.painscience.com/sisters-family-chart.html">The Sisters Family Chart</a>
+
 PainScience.com/sisters-chapter-15.html
 https://www.painscience.com/sisters-chapter-15.html
 [Book 4: Grace](https://www.painscience.com/sisters-chapter-15.html)

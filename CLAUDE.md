@@ -228,14 +228,18 @@ Susan is organizing her Claude sessions by dedicating sessions to one couple in 
 
 ### Project: SISTERS
 
-Susan's true story of five 19th-century women, told in four "books" of chapters. The table of contents is `sisters-home-page`, linked from the home page. Each chapter is its own page: the page title is the book ("Book 1: Sarah Etta"), followed by `##Chapter N: …`, with `filename: Sisters Chapter N`. Book 1 (Chapters 1–5, told by Sarah Etta) and Book 2 (Chapters 6–8, told by Sarah Ann, Sarah Etta's mother) are finished and published. Book 3: Julia (Chapters 9–11) is finished and published. Book 4: Grace (Chapters 12–15, told by Grace) is finished and published, so all fifteen chapters are online (November 2026). Grace was 10 when she came to Kansas City in 1890; all the chapters say so. Next, Susan wants to go back through all the chapters from the beginning to edit and check them, and to consider adding more pictures and dividers. Tick off each one here when it's finished and published:
+Susan's true story of five 19th-century women, told in four "books" of chapters. The table of contents is `sisters-home-page`, linked from the home page. Each chapter is its own page: the page title is the book ("Book 1: Sarah Etta"), followed by `##Chapter N: …`, with `filename: Sisters Chapter N`. Book 1 (Chapters 1–5, told by Sarah Etta) and Book 2 (Chapters 6–8, told by Sarah Ann, Sarah Etta's mother) are finished and published. Book 3: Julia (Chapters 9–11) is finished and published. Book 4: Grace (Chapters 12–15, told by Grace) is finished and published, so all fifteen chapters are online (November 2026). Grace was 10 when she came to Kansas City in 1890; all the chapters say so.
+
+The family chart, `sisters-family-chart` ("The Sisters Family Chart"), comes right after the Prologue. The table of contents lists it there, the Prologue's Next link goes to it, and every chapter ends with a "See the Sisters Family Chart" link. Its file is dated 2026-10-15 because PubSys allows only the letters a–p after one date, and the chapters use them all.
+
+Next, Susan wants to go back through all the chapters from the beginning to edit and check them, and to consider adding more pictures and dividers. Tick off each one here when it's finished and published:
 
 - [x] Prologue
 - [x] Chapter 1
 - [ ] Chapter 2
 - [ ] Chapter 3
 - [x] Chapter 4
-- [ ] Chapter 5
+- [x] Chapter 5
 - [ ] Chapter 6
 - [ ] Chapter 7
 - [ ] Chapter 8
